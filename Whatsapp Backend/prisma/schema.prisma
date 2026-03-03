@@ -1,0 +1,130 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String
+  phone     String   @unique
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+
+  messages  Message[]
+  reactions Reaction[]
+
+  chatsA Chat[] @relation("UserA")
+  chatsB Chat[] @relation("UserB")
+
+  callsMade     Call[] @relation("CallsMade")
+  callsReceived Call[] @relation("CallsReceived")
+}
+
+model Chat {
+  id             Int      @id @default(autoincrement())
+
+  userA          User     @relation("UserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userAId        Int
+
+  userB          User     @relation("UserB", fields: [userBId], references: [id], onDelete: Cascade)
+  userBId        Int
+
+  lastMessage    Message? @relation("ChatLastMessage", fields: [lastMessageId], references: [id], onDelete: SetNull)
+  lastMessageId  Int? @unique
+
+  messages       Message[] @relation("ChatMessages")
+  calls          Call[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userAId, userBId])
+}
+
+model Message {
+  id              Int      @id @default(autoincrement())
+
+  chat            Chat     @relation("ChatMessages", fields: [chatId], references: [id], onDelete: Cascade)
+  chatId          Int
+
+  lastMessageInChat Chat? @relation("ChatLastMessage")
+
+  sender          User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderId        Int
+
+  parentMessage   Message? @relation("MessageReplies", fields: [parentMessageId], references: [id], onDelete: Cascade)
+  parentMessageId Int?
+  replies         Message[] @relation("MessageReplies")
+
+  messageType     MessageType   @default(Text)
+  content         String?
+  status          MessageStatus @default(Sent)
+
+  fileUrl         String?
+  isDeleted       Boolean       @default(false)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  reactions       Reaction[]
+}
+
+model Reaction {
+  id        Int      @id @default(autoincrement())
+  emoji     String
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId Int
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId])
+}
+
+model Call {
+  id        Int      @id @default(autoincrement())
+
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chatId    Int
+
+  caller    User     @relation("CallsMade", fields: [callerId], references: [id], onDelete: Cascade)
+  callerId  Int
+
+  callee    User     @relation("CallsReceived", fields: [calleeId], references: [id], onDelete: Cascade)
+  calleeId  Int
+
+  status    CallStatus
+  startedAt DateTime?
+  endedAt   DateTime?
+  duration  String?
+}
+
+enum MessageStatus {
+  Sent
+  Delivered
+  Read
+}
+
+enum CallStatus {
+  Ringing
+  Accepted
+  Rejected
+  Missed
+  Ended
+}
+
+enum MessageType {
+  Text
+  Image
+  Video
+  Audio
+  Document
+}
