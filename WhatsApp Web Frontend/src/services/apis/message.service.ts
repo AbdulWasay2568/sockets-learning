@@ -4,6 +4,7 @@ import {
     UpdateMessageDto,
     MessageResponse,
     MessageWithRepliesResponse,
+    PaginatedMessageResponse,
 } from '../../interfaces/message.interface';
 
 /**
@@ -15,15 +16,15 @@ export const createMessage = async (data: CreateMessageDto): Promise<MessageResp
 };
 
 /**
- * GET /chat/chats/:chatId/messages - Get all messages in a chat (paginated)
+ * GET /chat/chats/:chatId/messages - Get messages in a chat (paginated)
  */
 export const getChatMessages = async (
     chatId: number,
-    skip: number = 0,
+    cursor?: number,
     take: number = 50
-): Promise<MessageResponse[]> => {
+): Promise<PaginatedMessageResponse> => {
     const res = await apiClient.get(`/chat/chats/${chatId}/messages`, {
-        params: { skip, take },
+        params: { cursor, take },
     });
     return res.data.data;
 };

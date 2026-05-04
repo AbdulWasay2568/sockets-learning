@@ -31,6 +31,11 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
   const [uploading] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
 
+  // Pagination State
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
   // 3. LOGIC: FETCH ALL CHATS (To find the active chatId)
   useEffect(() => {
     if (!userId) return;
@@ -46,8 +51,8 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
   }, [userId]);
 
   // Derived State: Find the specific chat between these two users
-  const activeChat = chats.find(chat => 
-    (chat.userAId === userId && chat.userBId === selectedUser) || 
+  const activeChat = chats.find(chat =>
+    (chat.userAId === userId && chat.userBId === selectedUser) ||
     (chat.userAId === selectedUser && chat.userBId === userId)
   );
   const chatId = activeChat?.id || null;
@@ -56,18 +61,50 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
   useEffect(() => {
     if (!chatId) {
       setMessages([]);
+      setNextCursor(null);
+      setHasMore(false);
       return;
     }
     const fetchMessages = async () => {
       try {
         const response = await getChatMessages(chatId);
-        setMessages(response);
+        setMessages([...response.messages].reverse());
+        setNextCursor(response.nextCursor ?? null);
+        setHasMore(!!response.nextCursor);
       } catch (error) {
         console.error("Error fetching messages:", error);
       }
     };
     fetchMessages();
   }, [chatId]);
+
+  const loadMoreMessages = async () => {
+    if (!chatId || !nextCursor || isLoadingMore) return;
+    setIsLoadingMore(true);
+
+    // Save current scroll height to maintain position after loading
+    const container = document.getElementById("message-container");
+    const prevScrollHeight = container?.scrollHeight || 0;
+
+    try {
+      const response = await getChatMessages(chatId, nextCursor);
+      const olderMessages = [...response.messages].reverse();
+      setMessages((prev) => [...olderMessages, ...prev]);
+      setNextCursor(response.nextCursor ?? null);
+      setHasMore(!!response.nextCursor);
+
+      // Restore scroll position
+      setTimeout(() => {
+        if (container) {
+          container.scrollTop = container.scrollHeight - prevScrollHeight;
+        }
+      }, 0);
+    } catch (error) {
+      console.error("Error loading more messages:", error);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   // 5. LOGIC: REAL-TIME SOCKET SYNC (Inbound)
   useEffect(() => {
@@ -86,11 +123,11 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
     };
 
     const handleTypingStart = (data: { chatId: number }) => {
-        if (data.chatId === chatId) setIsTyping(true);
+      if (data.chatId === chatId) setIsTyping(true);
     };
 
     const handleTypingStop = (data: { chatId: number }) => {
-        if (data.chatId === chatId) setIsTyping(false);
+      if (data.chatId === chatId) setIsTyping(false);
     };
 
     socket.on('new_message', handleNewMessage);
@@ -120,18 +157,22 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
     };
 
     socket.emit('send_message', messageData);
-    
+
     // Clear local input state
     setInput("");
     setFile(null);
     setPreviewUrl(null);
   };
 
-  // 7. UI HELPERS
+  // 7. UI HELPERS: SCROLL TO BOTTOM
+  const lastMessageId = messages.length > 0 ? messages[messages.length - 1].id : null;
+
   useEffect(() => {
+    // Only scroll to bottom if a NEW message was added to the END of the list
+    // OR if user is currently typing
     const chatEnd = document.getElementById("chat-end");
     chatEnd?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isTyping]);
+  }, [lastMessageId, isTyping]);
 
   const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
     setInput(e.target.value);
@@ -168,7 +209,18 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
       <Header userId={userId} selectedUser={selectedUser} />
 
       {/* Message List Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 flex flex-col font-sans">
+      <div id="message-container" className="flex-1 overflow-y-auto p-4 space-y-3 flex flex-col font-sans">
+        {hasMore && (
+          <div className="flex justify-center py-2">
+            <button
+              onClick={loadMoreMessages}
+              disabled={isLoadingMore}
+              className="text-xs text-blue-600 hover:underline disabled:text-gray-400"
+            >
+              {isLoadingMore ? "Loading..." : "Load older messages"}
+            </button>
+          </div>
+        )}
         {(!chatId || messages.length === 0) ? (
           <div className="flex items-center justify-center h-full text-gray-400">
             <p>{!chatId ? "Select a chat to start messaging" : "No messages yet."}</p>
@@ -177,19 +229,19 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
           messages.map((msg) => (
             <div key={msg.id} className={`flex ${msg.senderId === userId ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg shadow-sm relative ${msg.senderId === userId ? "bg-green-100" : "bg-white"}`}>
-                
+
                 {/* Render Image if exists */}
                 {msg.messageType === MessageType.Image && msg.fileUrl && (
                   <img src={msg.fileUrl} alt="msg" className="w-48 h-48 object-cover rounded mb-2 cursor-pointer" onClick={() => setFullscreenImage(msg.fileUrl!)} />
                 )}
 
                 <p className="text-sm break-words whitespace-pre-wrap">{msg.content}</p>
-                
+
                 <div className="text-xs mt-1 flex items-center justify-end gap-1 text-gray-500">
                   <span>{formatTime(msg.createdAt)}</span>
                   {msg.senderId === userId && (
                     <span className={msg.status === MessageStatus.Read ? "text-blue-600" : ""}>
-                       {getStatusIcon(msg.status)}
+                      {getStatusIcon(msg.status)}
                     </span>
                   )}
                 </div>
@@ -201,7 +253,7 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
         {/* Typing Indicator */}
         {isTyping && (
           <div className="flex justify-start">
-             <div className="bg-white px-4 py-2 rounded-lg text-xs text-gray-500 animate-pulse">Typing...</div>
+            <div className="bg-white px-4 py-2 rounded-lg text-xs text-gray-500 animate-pulse">Typing...</div>
           </div>
         )}
         <div id="chat-end" />
@@ -209,7 +261,7 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
 
       {/* Input Section */}
       <div className="p-4 border-t border-gray-300 bg-white">
-        
+
         {/* File Preview Thumbnail */}
         {previewUrl && (
           <div className="flex items-center justify-between bg-gray-100 p-2 rounded mb-3">
@@ -250,7 +302,7 @@ const ChatScreen: React.FC<Props> = ({ userId, selectedUser }) => {
       {/* Fullscreen Image Modal */}
       {fullscreenImage && (
         <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50" onClick={() => setFullscreenImage(null)}>
-            <img src={fullscreenImage} alt="full" className="max-h-[90vh] max-w-[90vw] object-contain" />
+          <img src={fullscreenImage} alt="full" className="max-h-[90vh] max-w-[90vw] object-contain" />
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
-import { handleMessageEvents } from './handlers/message.handler';
+import { handleMessageEvents } from '../modules/chat/message.handler';
 
 let ioInstance: Server;
 

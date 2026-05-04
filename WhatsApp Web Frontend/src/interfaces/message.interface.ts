@@ -52,3 +52,7 @@ export interface ReactionResponse {
     userId: number;
     createdAt: string;
 }
+export interface PaginatedMessageResponse {
+    messages: MessageResponse[];
+    nextCursor?: number | null;
+}

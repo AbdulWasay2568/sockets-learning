@@ -7,12 +7,19 @@ generator client {
   provider = "prisma-client-js"
 }
 
+enum Role {
+  USER
+  ADMIN
+  SUPERADMIN
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   username  String
   phone     String   @unique
   email     String   @unique
   password  String
+  role      Role     @default(USER)
   createdAt DateTime @default(now())
 
   messages  Message[]
@@ -44,6 +51,8 @@ model Chat {
   updatedAt      DateTime @updatedAt
 
   @@unique([userAId, userBId])
+  @@index([userAId])
+  @@index([userBId])
 }
 
 model Message {
@@ -72,6 +81,10 @@ model Message {
   updatedAt       DateTime @updatedAt
 
   reactions       Reaction[]
+
+  @@index([chatId])
+  @@index([senderId])
+  @@index([createdAt])
 }
 
 model Reaction {
